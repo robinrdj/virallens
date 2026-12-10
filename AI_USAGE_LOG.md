@@ -65,9 +65,31 @@ Format per stage: goal, what the AI did, what was checked, what was wrong or cha
 
 ---
 
+## Stage 3: Frontend skeleton
+
+**Date:** 2026-12-10
+**Goal:** Next.js and Tailwind app with a landing page, a workspace page, an API client, and one command to run everything.
+
+**What the AI did:**
+- Scaffolded `frontend/` with `create-next-app@16.5.1` (TypeScript, Tailwind 4, App Router), then removed the sample files.
+- Next.js rewrites forward `/api/*` to the Express backend. The browser only talks to one origin, so the login cookie stays first-party and the backend needs no CORS.
+- Colour tokens (light and dark) in `globals.css`, a landing page, a placeholder workspace at `/app`, and `src/lib/api.ts` (a small fetch wrapper that turns server errors into readable messages).
+- Root `npm run dev` starts both apps together.
+
+**How the AI handled a version it didn't know:** The scaffold wrote `frontend/AGENTS.md` saying this Next.js version has breaking changes and to read the bundled docs first. The AI read `node_modules/next/dist/docs` for rewrites before writing the config, instead of relying on memory. It also confirmed the 10MB "proxy" body limit only applies to middleware, not to rewrites, which matters for file uploads.
+
+**Where the AI was wrong:**
+- **Removed a required config flag.** While rewriting `next.config.ts`, the AI dropped `partialPrefetching: true` from the scaffold, treating it as optional. The build warned that this version needs it alongside `cacheComponents`. Fixed by restoring it.
+- **Type error in the API client.** An `a && b && String(x) || fallback` expression had type `{}` rather than `string`. Caught by the build's type check and rewritten more plainly.
+
+**What was checked:**
+- `next build` and `eslint` pass.
+- `npm run dev` from the root starts both apps. `GET localhost:3000/api/health` returns `{"ok":true,"db":"pglite"}` through the rewrite. `/` and `/app` return 200.
+
+---
+
 ## Planned stages (not yet started)
 
-3. Frontend skeleton: Next.js and Tailwind, layout, pages.
 4. Accounts: sign up, log in, log out, per-user session.
 5. Upload and document list: PDF and text upload, text extraction, list, delete.
 6. Indexing and versions: chunking, embeddings, replace-on-new-version, full delete.
