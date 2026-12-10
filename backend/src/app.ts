@@ -2,7 +2,9 @@ import express, { type ErrorRequestHandler } from "express";
 import cookieParser from "cookie-parser";
 import type { Db } from "./db/index.js";
 import type { Embedder } from "./ai/embeddings.js";
+import { standInAnswerer, type Answerer } from "./ai/answerer.js";
 import { config } from "./config.js";
+import { chatRouter } from "./routes/chat.js";
 import { HttpError } from "./auth.js";
 import { authRouter } from "./routes/auth.js";
 import { documentsRouter } from "./routes/documents.js";
@@ -10,6 +12,8 @@ import { documentsRouter } from "./routes/documents.js";
 export interface AppDeps {
   db: Db;
   embedder: Embedder;
+  /** Writes answers. Defaults to the offline stand-in. */
+  answerer?: Answerer;
   /** Set false in tests so repeated logins aren't throttled. */
   rateLimit?: boolean;
 }
@@ -23,13 +27,24 @@ export function createApp(deps: AppDeps) {
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());
 
+  const answerer = deps.answerer ?? standInAnswerer();
+
   app.get("/api/health", async (_req, res) => {
     await deps.db.query("SELECT 1");
     res.json({ ok: true, db: deps.db.kind });
   });
 
+  // Tells the UI whether real AI is configured, so stand-in mode is never mistaken for the real thing.
+  app.get("/api/status", (_req, res) => {
+    res.json({
+      answers: answerer.isStandIn ? "stand-in" : "model",
+      embeddings: deps.embedder.isStandIn ? "stand-in" : "model",
+    });
+  });
+
   app.use("/api/auth", authRouter(deps.db, { rateLimit: deps.rateLimit }));
   app.use("/api/documents", documentsRouter(deps.db, deps.embedder));
+  app.use("/api/chat", chatRouter(deps.db, deps.embedder, answerer, { rateLimit: deps.rateLimit }));
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { DocumentsPanel, type DocumentSummary } from "./DocumentsPanel";
+import { ChatPanel } from "./ChatPanel";
 
 interface User {
   id: string;
@@ -14,6 +15,7 @@ export function Workspace() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
+  const [chatKey, setChatKey] = useState(0);
 
   const onAuthError = useCallback(
     (err: unknown) => {
@@ -47,7 +49,7 @@ export function Workspace() {
   }
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="flex flex-1 flex-col md:h-dvh">
       <header className="flex items-center justify-between border-b border-border bg-surface px-4 py-3">
         <span className="font-semibold">ViralLens Docs</span>
         <div className="flex items-center gap-3 text-sm">
@@ -57,13 +59,17 @@ export function Workspace() {
           </button>
         </div>
       </header>
-      <div className="flex flex-1 flex-col md:flex-row">
-        <aside className="w-full border-b border-border bg-surface p-4 md:w-80 md:border-b-0 md:border-r">
-          <DocumentsPanel documents={documents} onChange={loadDocuments} />
+      <div className="flex flex-1 flex-col md:min-h-0 md:flex-row">
+        <aside className="w-full border-b border-border bg-surface p-4 md:w-80 md:shrink-0 md:overflow-y-auto md:border-b-0 md:border-r">
+          <DocumentsPanel
+            documents={documents}
+            onChange={loadDocuments}
+            onRemoved={() => setChatKey((k) => k + 1)}
+          />
         </aside>
-        <main className="flex flex-1 flex-col p-4">
-          <h2 className="text-sm font-semibold">Ask a question</h2>
-          <p className="mt-2 text-sm text-muted">Chat arrives in Stage 7.</p>
+        <main className="flex min-h-[70dvh] flex-1 flex-col p-4 md:min-h-0">
+          {/* Remounting on delete clears answers that may quote the deleted document. */}
+          <ChatPanel key={chatKey} hasDocuments={documents.length > 0} />
         </main>
       </div>
     </div>

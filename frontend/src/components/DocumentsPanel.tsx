@@ -31,9 +31,12 @@ function formatPages(pages: number[]) {
 export function DocumentsPanel({
   documents,
   onChange,
+  onRemoved,
 }: {
   documents: DocumentSummary[];
   onChange: () => void;
+  /** Called after a delete or a new version, when earlier answers may quote text that's gone. */
+  onRemoved?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   // Which document the next chosen file is a new version of (null = new document).
@@ -62,6 +65,7 @@ export function DocumentsPanel({
       );
       if (target) {
         setNotice(`${document.title} is now version ${document.version}. Answers use only this version.`);
+        onRemoved?.();
       }
       onChange();
     } catch (err) {
@@ -80,6 +84,7 @@ export function DocumentsPanel({
     try {
       await api(`/documents/${id}`, { method: "DELETE" });
       onChange();
+      onRemoved?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Delete failed.");
     } finally {
