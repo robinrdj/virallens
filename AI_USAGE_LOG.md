@@ -335,3 +335,19 @@ The AI used the Claude in Chrome extension to go through the app as a user, with
 **Free-tier reliability:** while testing, `gemini-3.5-flash-lite` sometimes returned 503 "high demand", and the larger free models were unavailable (503 or no response within 25–40 seconds). This is why retries were extended.
 
 **Mistake during the browser check:** to view the new sources UI, the AI tried to switch the Chrome tab to the temporary test account by setting its session cookie with JavaScript. Chrome ignores that when an httpOnly cookie with the same name exists, and the user's own login cookie was there, so the tab was the user's real account. The AI sent one question in that account before noticing the account email in the header, then stopped and closed the tab. Nothing was changed or deleted. **Lesson:** check which account is active before acting in a browser the user also uses, or use a separate browser profile for tests.
+
+---
+
+## Pinning the model and measuring reliability
+
+**Date:** 2026-12-11
+**Asked:** make `gemini-3.5-flash-lite` the default at all times and check that it always works.
+
+**Done:** `GEMINI_MODEL=gemini-3.5-flash-lite` set explicitly in `.env` and `.env.example`, so the model stays the same even if the code default changes.
+
+**Reliability test:** 15 varied questions, run one after another through the app's real answering code against Gemini's free tier:
+- **15 of 15 succeeded.** 5 requests needed a retry after a 503 "high demand", and the app's backoff handled each one; the user would only have seen a slower answer.
+- **Timing:** median 4.5 seconds, slowest 15.3 seconds (the slow ones were mostly retries).
+- **Status breakdown:** 12 answered with verified quotes. 3 were "not found": a pet policy and the CEO's name, which aren't in the text, and "delivery time in 2025", which the model treated as not stated because the text says "fell from 2.4 days to 1.9 days" without naming the year. That's cautious but defensible, and it matches the "don't guess" rule.
+
+**Honest limit:** this shows the free tier works well most of the time; it can't guarantee "always". Google can return "busy" for longer than the app's ~15 seconds of retries, and then the user sees "The AI service is busy right now… try again in a minute". A paid key removes most of this.
