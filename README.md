@@ -111,21 +111,23 @@ file ─► detect type from bytes                  question (+ last few turns)
 
 ## Decisions and trade-offs
 
-**1. Verify every quote on the server.** This is the decision I'd defend hardest. Models can cite the wrong page or invent a quote. Checking each quote against the stored text, and withholding answers that fail, turns "the model says this is on page 4" into "this sentence is on page 4". The cost: some correct answers are withheld when the model paraphrases instead of quoting. For people making real decisions, a withheld answer with the closest passages shown is better than a confident wrong one. It doesn't catch wrong reasoning over correctly quoted text; the user still sees the quote to judge.
+**1. Verify every quote on the server.** This is the decision I'd defend hardest. Models can cite the wrong page or invent a quote. Checking each quote against the stored text, and withholding answers that fail, turns "the model says this is on page 4" into "this sentence is on page 4". The cost: some correct answers are withheld when the model paraphrases instead of quoting. For people making real decisions, a withheld answer with the closest passages shown is better than a confident wrong one. The check is exact first, with a narrow allowance for a dropped word in longer quotes; numbers must always match exactly. It doesn't catch wrong reasoning over correctly quoted text; the user still sees the quote to judge.
 
 **2. Old versions are deleted, not filtered.** "Never answer from the old version" is then guaranteed by the data, not by remembering a filter in every query. Old versions keep only metadata (number, filename, date). Trade-off: no "compare with the previous version" feature.
 
 **3. Original files are never stored.** The file is read in memory, then dropped; only extracted text chunks are kept. Less private data at rest, nothing to clean up on delete, no file storage to run. Trade-off: the app shows the cited passage rather than the original PDF page, and changing extraction later means re-uploading.
 
-**4. Hybrid search, exact (not approximate) vectors.** Vector search alone blurs exact terms like "clause 14.3(b)" or a figure in a table, so Postgres full-text search runs alongside it. Search is an exact scan over the user's own chunks instead of an approximate (HNSW) index, which with a per-user filter can silently return too few results. Exact search is fast up to tens of thousands of chunks per user; beyond that an index with iterative scans is the next step.
+**4. Send the whole document when it fits; search only when it doesn't.** Users ask "what is this about?", "summarise it in 3 paragraphs" and "how many tables are there?" as often as they ask fact lookups. Those questions can't be answered from a handful of matching passages. If all of a user's current documents fit in about 160,000 characters (roughly 40,000 tokens, which covers most reports and contracts), the model gets them in full, in reading order. Larger libraries get the 12 best-matching passages, and the model is told it only has excerpts, so whole-library questions come back as "partly answered" with an explanation instead of a confident guess. Trade-off: more tokens per question for small libraries. Smarter handling of large libraries (per-document summaries, map-reduce) is future work.
 
-**5. Structured output plus own quote checks, not a provider's built-in citations.** This works the same on Gemini and Claude, and built-in citations (on Claude) can't be combined with a structured `answered / partial / not_found` status, and the status drives what users see. Own quote checks provide the same guarantee.
+**5. Hybrid search, exact (not approximate) vectors.** Vector search alone blurs exact terms like "clause 14.3(b)" or a figure in a table, so Postgres full-text search runs alongside it. Search is an exact scan over the user's own chunks instead of an approximate (HNSW) index, which with a per-user filter can silently return too few results. Exact search is fast up to tens of thousands of chunks per user; beyond that an index with iterative scans is the next step.
 
-**6. Own auth with server-side sessions.** About 150 tested lines: bcrypt passwords, a random token in an httpOnly SameSite cookie, only its hash stored. Logout and account deletion revoke access immediately, which JWTs can't. Trade-off: no OAuth, password reset or email verification.
+**6. Structured output plus own quote checks, not a provider's built-in citations.** This works the same on Gemini and Claude, and built-in citations (on Claude) can't be combined with a structured `answered / partial / not_found` status, and the status drives what users see. Own quote checks provide the same guarantee.
 
-**7. Embedded Postgres for local use, Neon for production.** The same SQL runs on both, so reviewers can run the app with one command and no accounts, and tests use a real Postgres with pgvector instead of mocks.
+**7. Own auth with server-side sessions.** About 150 tested lines: bcrypt passwords, a random token in an httpOnly SameSite cookie, only its hash stored. Logout and account deletion revoke access immediately, which JWTs can't. Trade-off: no OAuth, password reset or email verification.
 
-**8. Processing during the upload request.** Simple and fine for typical files. A 300-page PDF makes the user wait while it's embedded. A background queue with progress is the next step.
+**8. Embedded Postgres for local use, Neon for production.** The same SQL runs on both, so reviewers can run the app with one command and no accounts, and tests use a real Postgres with pgvector instead of mocks.
+
+**9. Processing during the upload request.** Simple and fine for typical files. A 300-page PDF makes the user wait while it's embedded. A background queue with progress is the next step.
 
 ---
 
