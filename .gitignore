@@ -10,8 +10,8 @@ dist/
 out/
 coverage/
 
-# Uploaded user files (local dev storage)
-backend/uploads/
+# Local embedded database (PGlite) data
+backend/.data/
 
 # OS and editor noise
 .DS_Store

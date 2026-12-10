@@ -1,0 +1,49 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
+import { z } from "zod";
+
+// The .env file lives at the repo root, one level above backend/.
+const here = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(here, "../../.env") });
+
+/** Treat empty strings and obvious placeholders as "not set". */
+function realValue(v: string | undefined): string | undefined {
+  if (!v) return undefined;
+  const t = v.trim();
+  if (!t || t.startsWith("replace-") || t.includes("user:password@")) return undefined;
+  return t;
+}
+
+const schema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().int().positive().default(4000),
+  DATABASE_URL: z.string().optional(),
+  SESSION_SECRET: z.string().optional(),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  EMBEDDING_API_KEY: z.string().optional(),
+  EMBEDDING_PROVIDER: z.enum(["voyage", "openai", "local"]).default("voyage"),
+  PGLITE_DIR: z.string().optional(),
+});
+
+const env = schema.parse(process.env);
+
+const isProd = env.NODE_ENV === "production";
+const sessionSecret = realValue(env.SESSION_SECRET);
+if (isProd && !sessionSecret) {
+  throw new Error("SESSION_SECRET must be set in production.");
+}
+
+export const config = {
+  env: env.NODE_ENV,
+  isProd,
+  port: env.PORT,
+  /** Postgres URL (e.g. Neon). When missing, the app uses embedded PGlite. */
+  databaseUrl: realValue(env.DATABASE_URL),
+  /** Where embedded PGlite keeps its data. "memory" means in-memory (tests). */
+  pgliteDir: env.PGLITE_DIR ?? path.resolve(here, "../.data/pglite"),
+  sessionSecret: sessionSecret ?? "dev-only-insecure-secret-change-me",
+  anthropicApiKey: realValue(env.ANTHROPIC_API_KEY),
+  embeddingApiKey: realValue(env.EMBEDDING_API_KEY),
+  embeddingProvider: env.EMBEDDING_PROVIDER,
+};

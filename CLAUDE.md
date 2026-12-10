@@ -17,7 +17,8 @@ A web app where signed-up users upload their own documents (PDF and text) and as
 
 ## How we work
 - Build in the stages listed in `AI_USAGE_LOG.md`. Commit after each stage.
-- Each commit message ends with: `Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>`
+- Each commit message ends with a Co-Authored-By line naming the Claude model in use, e.g. `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (Stage 1 was made with Haiku 5.5).
+- Local dev and tests use embedded PGlite (real Postgres in WASM, with pgvector) when `DATABASE_URL` is not set. Production uses Neon. Write plain SQL that runs on both.
 - Keep changes small and explain each one in plain words.
 - Before claiming something works, run it. Say what was tested and what wasn't.
 - External AI providers (Claude, embeddings) sit behind an interface. Until real keys are supplied, use a stand-in and label it clearly in code and docs.

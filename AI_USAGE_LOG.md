@@ -29,9 +29,44 @@ Format per stage: goal, what the AI did, what was checked, what was wrong or cha
 
 ---
 
+## Conversation before Stage 2
+
+- The user asked for the plan in 8 stages instead of 4, with an automatic commit after each stage.
+- The user will give the API keys (Claude, embeddings) only after the app is built. Until then, `.env` holds placeholders.
+- The user picked Neon (hosted Postgres) over local Docker. They'll provide the connection string later.
+- The user switched the model from Haiku 5.5 to Opus 5.5. Commit attribution changed to match.
+
+---
+
+## Stage 2: Backend skeleton
+
+**Date:** 2026-12-10
+**Goal:** Express in TypeScript, config loading, database layer, migrations, health check, first tests.
+
+**What the AI did:**
+- Set up npm workspaces at the root and the `backend/` package (Express 5, TypeScript, ESM).
+- `src/config.ts` reads the root `.env`, treats placeholder values as unset, and refuses to start in production without `SESSION_SECRET`.
+- `src/db/index.ts` gives one small database interface with two implementations: a `pg` pool for Neon, and embedded PGlite when no `DATABASE_URL` is set. Migrations are tracked in a `schema_migrations` table.
+- Health endpoint `/api/health` and JSON 404s for unknown API routes. The error handler never returns internal details.
+- Tests with Vitest and Supertest against in-memory PGlite.
+
+**Decision:** Embedded PGlite as the fallback database. Without it, nothing could run until the Neon URL arrives. It's real Postgres compiled to WASM, so the same SQL (including pgvector) runs locally, in tests and on Neon. It also means reviewers can run the app with no database account.
+
+**Where the AI was wrong (two cases):**
+1. **Wrong import path for pgvector.** The AI imported `@electric-sql/pglite/vector`, which existed in older PGlite versions. In the current version (0.6.3), pgvector moved to a separate package, `@electric-sql/pglite-pgvector`. Caught by the TypeScript compiler (`Cannot find module`). Fixed by checking the installed package's exports and npm, then installing the new package.
+2. **pgvector silently not loaded.** The AI wrote `new PGlite(undefined, { extensions: { vector } })` for the in-memory case. This compiles, but PGlite ignores the options when the first argument is `undefined`, so the test failed with `extension "vector" is not available`. Caught by the health test that checks pgvector works. Confirmed with a small script comparing both constructor forms, then fixed by always passing a single options object. A comment in the code points here.
+
+**Lesson:** The AI's memory of library APIs can be out of date. A test that exercises the real dependency (not just the types) caught the second error, which the compiler couldn't.
+
+**What was checked:**
+- `tsc --noEmit` passes.
+- 3 tests pass: health, pgvector distance query, JSON 404.
+- The server starts with on-disk PGlite and `/api/health` returns `{"ok":true,"db":"pglite"}`.
+
+---
+
 ## Planned stages (not yet started)
 
-2. Backend skeleton: Express in TypeScript, config, database connection, health check.
 3. Frontend skeleton: Next.js and Tailwind, layout, pages.
 4. Accounts: sign up, log in, log out, per-user session.
 5. Upload and document list: PDF and text upload, text extraction, list, delete.
