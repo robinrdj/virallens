@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { config } from "../config.js";
+import { geminiEmbedder } from "./gemini.js";
 
 /** All stored vectors have this many dimensions (the column is vector(1024)). */
 export const EMBEDDING_DIMS = 1024;
@@ -134,13 +135,26 @@ function hashEmbed(text: string): number[] {
   return Array.from(v, (x) => x / norm);
 }
 
-/** Pick the embedder from config. Production refuses to run on the stand-in. */
+/**
+ * Pick the embedder from config. EMBEDDING_PROVIDER forces one; otherwise
+ * EMBEDDING_API_KEY means Voyage, and GEMINI_API_KEY alone means Gemini.
+ * Production refuses to run on the stand-in.
+ */
 export function createEmbedder(): Embedder {
   const key = config.embeddingApiKey;
-  if (key && config.embeddingProvider === "voyage") {
+  let named = config.embeddingProvider;
+  if ((named === "voyage" || named === "openai") && !key) {
+    console.warn(`[embeddings] EMBEDDING_PROVIDER=${named} but EMBEDDING_API_KEY is empty; choosing from the keys that are set.`);
+    named = undefined;
+  }
+  const provider = named ?? (key ? "voyage" : config.geminiApiKey ? "gemini" : "local");
+  if (provider === "gemini" && (key ?? config.geminiApiKey)) {
+    return geminiEmbedder(key ?? config.geminiApiKey!, config.embeddingModel ?? "gemini-embedding-2");
+  }
+  if (key && provider === "voyage") {
     return voyageEmbedder(key, config.embeddingModel ?? "voyage-4", config.embeddingBaseUrl ?? "https://ai.mongodb.com/v1");
   }
-  if (key && config.embeddingProvider === "openai") {
+  if (key && provider === "openai") {
     return openaiEmbedder(
       key,
       config.embeddingModel ?? "text-embedding-3-small",
@@ -148,9 +162,9 @@ export function createEmbedder(): Embedder {
     );
   }
   if (config.isProd) {
-    throw new Error("EMBEDDING_API_KEY must be set in production. The local stand-in is for development only.");
+    throw new Error("Set GEMINI_API_KEY or EMBEDDING_API_KEY in production. The local stand-in is for development only.");
   }
-  console.warn("[embeddings] No EMBEDDING_API_KEY set: using the offline word-hash STAND-IN. Retrieval quality is limited.");
+  console.warn("[embeddings] No embedding key set: using the offline word-hash STAND-IN. Retrieval quality is limited.");
   return localHashEmbedder();
 }
 

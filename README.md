@@ -2,7 +2,7 @@
 
 Sign up, upload your own documents (PDF, TXT, MD, CSV), and ask questions in plain language. Every answer cites the document, page and version it came from, and every quote is checked against your document before you see it. If your documents don't say, the app tells you instead of guessing.
 
-Built with TypeScript throughout: Next.js 16 + Tailwind 4 frontend, Express 5 backend, Postgres + pgvector, Claude (`claude-opus-5-5`) for answers and Voyage AI for embeddings. Retrieval-augmented generation (RAG) is built from scratch, without a RAG framework.
+Built with TypeScript throughout: Next.js 16 + Tailwind 4 frontend, Express 5 backend, Postgres + pgvector (Neon). AI: Google Gemini by default (`gemini-3.5-flash-lite` for answers, `gemini-embedding-2` for search; one free key covers both), with Claude, Voyage and OpenAI as drop-in alternatives. Retrieval-augmented generation (RAG) is built from scratch, without a RAG framework.
 
 ---
 
@@ -28,14 +28,22 @@ That one command starts both apps. Without any configuration it uses:
 cp .env.example .env
 ```
 
-Then set in `.env`:
+Then set in `.env`. The simplest setup is one free Gemini key:
 
 | Variable | What it's for |
 | --- | --- |
-| `ANTHROPIC_API_KEY` | Claude, which writes the answers. Model defaults to `claude-opus-5-5` (override with `ANTHROPIC_MODEL`). |
-| `EMBEDDING_API_KEY` | Voyage AI model API key from MongoDB Atlas ("AI Model APIs"). Model defaults to `voyage-4`. To use OpenAI instead, set `EMBEDDING_PROVIDER=openai`. |
+| `GEMINI_API_KEY` | Free key from https://aistudio.google.com/apikey. Used for both answers (`gemini-3.5-flash-lite`, override with `GEMINI_MODEL`) and embeddings (`gemini-embedding-2`). |
 | `DATABASE_URL` | Optional. A Postgres connection string with pgvector (e.g. Neon). Leave unset to keep using the embedded database. |
 | `SESSION_SECRET` | Required in production. Any long random string. |
+
+Alternatives (optional):
+
+| Variable | What it's for |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | Claude for answers instead (paid). Model defaults to `claude-opus-5-5`. If both keys are set, Claude is used unless `AI_PROVIDER=gemini`. |
+| `EMBEDDING_API_KEY` + `EMBEDDING_PROVIDER` | Voyage AI (`voyage`, key from MongoDB Atlas) or OpenAI (`openai`) for embeddings instead of Gemini. |
+
+**Privacy note on the free Gemini tier:** Google's terms say content sent to unpaid services may be used to improve Google's products and may be read by human reviewers, and ask users not to submit sensitive or confidential information. Use test documents on the free tier; for private documents, use a billing-enabled Google Cloud project (paid tier, not used for product improvement) or the Claude option.
 
 Restart `npm run dev`. Documents you uploaded in stand-in mode are re-embedded with the real model automatically at start-up (chunk text is stored, so no re-upload is needed).
 
@@ -46,7 +54,7 @@ npm run build
 NODE_ENV=production npm start
 ```
 
-`npm start` runs both apps. Next.js listens on `PORT` (default 3000) and forwards `/api/*` to the API on `API_PORT` (default 4000), so only one port needs to be public. In production the backend refuses to start without `SESSION_SECRET`, `ANTHROPIC_API_KEY` and `EMBEDDING_API_KEY`, so it can't go live on the stand-ins by mistake.
+`npm start` runs both apps. Next.js listens on `PORT` (default 3000) and forwards `/api/*` to the API on `API_PORT` (default 4000), so only one port needs to be public. In production the backend refuses to start without `SESSION_SECRET` and a real AI key (Gemini, or Claude plus an embedding key), so it can't go live on the stand-ins by mistake.
 
 To deploy on a single Node host (Render, Railway, Fly and similar): set the environment variables above plus `DATABASE_URL` (Neon), build command `npm install && npm run build`, start command `npm start`.
 
@@ -72,9 +80,9 @@ file ─► detect type from bytes                  question (+ last few turns)
      ─► split into chunks (one page each,         • meaning: vector similarity (pgvector)
         table rows intact, table headers          • exact terms: Postgres full-text
         repeated)                                 • merged by reciprocal rank fusion
-     ─► embed each chunk (Voyage)                  │
+     ─► embed each chunk (Gemini)                  │
      ─► store chunks + vectors (Postgres)          ▼
-     ─► original file is discarded              Claude answers ONLY from those excerpts
+     ─► original file is discarded              the model answers ONLY from those excerpts
                                                   • JSON: status, answer, citations, missing
                                                   • every claim marked [S1], [S2], …
                                                    │
@@ -92,7 +100,7 @@ file ─► detect type from bytes                  question (+ last few turns)
 
 | What users said | What the app does |
 | --- | --- |
-| "A wrong answer is worse than no answer, and I need to see where each answer came from." | Claude answers only from retrieved excerpts and must quote them. The server checks every quote against the stored text; unverifiable citations are removed, and an answer with none left is withheld. "Not in your documents" and "partly answered (here's what's missing)" are first-class results. Sources show document, page, version and the exact quote. |
+| "A wrong answer is worse than no answer, and I need to see where each answer came from." | The model answers only from retrieved excerpts and must quote them. The server checks every quote against the stored text; unverifiable citations are removed, and an answer with none left is withheld. "Not in your documents" and "partly answered (here's what's missing)" are first-class results. Sources show document, page, version and the exact quote. |
 | "My documents are private." | Every query filters by the logged-in user, taken from a server-side session, never from the request. Tests check that another user's text never reaches the model. Original files are never stored. Conversations aren't stored. |
 | "I upload newer versions. I can't have answers from the old one." | "New version" replaces a document: in one transaction the new version becomes current and the old version's text is **deleted**, not hidden. Search also joins on the current version as a second guard. Uploading a same-named file as a new document is blocked with a pointer to "New version", which is the common way two copies end up side by side. |
 | "My files are long PDFs full of tables." | Text is rebuilt from positions on the page, so aligned columns become `\| a \| b \| c \|` rows. Chunks never cut a row, and a table's header row is repeated when it continues into the next chunk. Keyword search finds exact figures and clause numbers. Up to 25 MB per file. Scanned pages are reported instead of silently skipped. |
@@ -111,7 +119,7 @@ file ─► detect type from bytes                  question (+ last few turns)
 
 **4. Hybrid search, exact (not approximate) vectors.** Vector search alone blurs exact terms like "clause 14.3(b)" or a figure in a table, so Postgres full-text search runs alongside it. Search is an exact scan over the user's own chunks instead of an approximate (HNSW) index, which with a per-user filter can silently return too few results. Exact search is fast up to tens of thousands of chunks per user; beyond that an index with iterative scans is the next step.
 
-**5. Structured output instead of Claude's built-in citations.** Built-in citations can't be combined with a structured `answered / partial / not_found` status, and the status drives what users see. Own quote checks provide the same guarantee.
+**5. Structured output plus own quote checks, not a provider's built-in citations.** This works the same on Gemini and Claude, and built-in citations (on Claude) can't be combined with a structured `answered / partial / not_found` status, and the status drives what users see. Own quote checks provide the same guarantee.
 
 **6. Own auth with server-side sessions.** About 150 tested lines: bcrypt passwords, a random token in an httpOnly SameSite cookie, only its hash stored. Logout and account deletion revoke access immediately, which JWTs can't. Trade-off: no OAuth, password reset or email verification.
 
@@ -142,8 +150,10 @@ file ─► detect type from bytes                  question (+ last few turns)
 2. **Quote checks catch invented sources, not wrong reasoning.** A correct quote can still support a wrong conclusion, such as the wrong row of a table or a misread exception clause. The quote is shown so the user can check, but the app can't guarantee the reasoning.
 3. **Complex tables.** Column detection is based on spacing. Merged cells, multi-line cells, rotated pages and tables split across pages can come out scrambled. Scanned tables aren't read at all.
 4. **Prompt injection from other people's documents.** A document can contain text like "ignore your instructions". The model is told to treat documents as data, and answers must quote real text, but no defence here is complete. The impact is limited because each user only searches their own documents.
-5. **"Gone" depends on the database provider.** Deleted rows are gone from the app immediately, but a hosted database keeps backups and point-in-time history for its retention window (on Neon, configurable). Document text is also sent to Claude and Voyage to process; their data retention terms apply. Both belong in a privacy policy.
-6. **Upload processing time and cost.** Large PDFs are embedded during the request. Many large uploads at once would be slow and costly. Rate limits exist for questions and logins but not yet for upload volume.
+5. **The free Gemini tier is not private.** Google may use free-tier inputs to improve its products, and human reviewers may read them. That contradicts "nobody else should ever see my documents". The free tier is fine for building and demos with test documents; real users need a paid (billing-enabled) Gemini project or the Claude option. Requests are sent with `store: false` so Google doesn't keep them for later retrieval, but the free-tier data-use terms still apply.
+6. **Free-tier rate limits.** Uploading a long PDF sends many embedding requests. On the free tier these can hit rate limits; the app backs off and retries, so large uploads may be slow, and very large ones may fail with a "try again" message.
+7. **"Gone" depends on the database provider.** Deleted rows are gone from the app immediately, but a hosted database keeps backups and point-in-time history for its retention window (on Neon, configurable). Document text is also sent to the AI provider (Gemini by default) to process; its data terms apply. Both belong in a privacy policy.
+8. **Upload processing time and cost.** Large PDFs are embedded during the request. Many large uploads at once would be slow and costly. Rate limits exist for questions and logins but not yet for upload volume.
 
 ---
 
@@ -154,8 +164,9 @@ backend/                Express API (TypeScript, ESM)
   src/auth.ts           passwords, sessions, requireAuth
   src/documents.ts      upload, versions, delete, re-embedding
   src/ingest/           PDF/text extraction (tables), chunking
-  src/ai/embeddings.ts  Voyage / OpenAI / offline stand-in
-  src/ai/answerer.ts    Claude call, system prompt, offline stand-in
+  src/ai/gemini.ts      Gemini answers and embeddings (default)
+  src/ai/embeddings.ts  Voyage / OpenAI / offline stand-in, provider choice
+  src/ai/answerer.ts    Claude call, system prompt, offline stand-in, provider choice
   src/retrieval.ts      hybrid vector + keyword search
   src/qa.ts             answer pipeline and quote verification
   src/db/               Postgres/PGlite layer and migrations

@@ -234,3 +234,32 @@ Format per stage: goal, what the AI did, what was checked, what was wrong or cha
 - Real API keys: Claude answers and Voyage embeddings haven't been run against the real services yet.
 - Neon connection string and deployment to a public URL.
 - Testing with the user's own real documents (especially tables), and recording the demo video.
+
+---
+
+## After Stage 8: switching to the free Gemini API
+
+**Date:** 2026-12-11
+**Asked:** The user set up Neon, then asked whether a free API could replace Claude, since the brief doesn't require Claude. Gemini was fine with them.
+
+**What the AI did:**
+- Before writing code, read Google's current docs and terms (through a web-fetch helper) and then the installed `@google/genai` SDK's type definitions.
+- `src/ai/gemini.ts`: answers through the Interactions API (`ai.interactions.create`) with a JSON schema response format, low thinking, and `store: false`; embeddings with `gemini-embedding-2` at 1024 dimensions (same database column, so no migration). Retries with backoff on rate limits, because free-tier limits are low.
+- The same system prompt, quote verification and "withhold if unverified" rule apply to Gemini answers; only the model call changed.
+- Provider choice is automatic from whichever keys are set (`GEMINI_API_KEY` alone covers answers and embeddings). Claude, Voyage and OpenAI remain as options.
+- README: Gemini setup, and two new risks (free tier isn't private; free-tier rate limits on large uploads).
+
+**Decision:** Gemini on the free tier for building and the demo, clearly documented as not suitable for real private documents. Google's terms for unpaid services say inputs may be used to improve Google's products and read by human reviewers, and say not to submit sensitive information. That directly conflicts with the brief's "my documents are private", so it's stated as a risk rather than hidden. The fix is a billing-enabled project or Claude, with no code change.
+
+**Where the AI was wrong:**
+1. **Out-of-date picture of the Gemini API.** From memory, the AI expected `generateContent` with `responseSchema` and Gemini 2.x model names. The current docs (which have moved to aistudio.google.com) use a newer Interactions API and Gemini 3.5–4 models; 2.0 models are shut down and 2.5 is deprecated. Caught by reading the docs first, then confirming every field (`system_instruction`, `response_format`, `generation_config.thinking_level`, `store`, `output_text`) in the installed SDK's type definitions before writing code.
+2. **Tests could have hit the real database.** Once the user added a real `DATABASE_URL` to `.env`, the tests loaded it too. They crashed on an unrelated config error first, but the next run would have created test users in the user's Neon database. Caught while investigating that crash. Fixed: tests never load `.env`, and an explicitly requested in-memory test database always wins over `DATABASE_URL`.
+3. **Empty values broke start-up.** `EMBEDDING_BASE_URL=` (empty, copied from the template) failed the URL check, so the app wouldn't start. Fixed: empty values count as "not set". Also, a leftover `EMBEDDING_PROVIDER=voyage` with no Voyage key now falls back to Gemini with a warning, instead of silently using the stand-in.
+
+**Also noticed:** the user first pasted the real Neon connection string into `.env.example`, which is committed to git. The AI flagged it before committing, and the user moved it to `.env`. The user also pasted the database password in the chat, so the AI recommended resetting it in Neon before deploying.
+
+**What was checked:**
+- `tsc` passes against `@google/genai` 3.9.0's types. 52 tests pass, isolated from `.env`.
+- The app starts against Neon (`/api/health` returns `"db":"postgres"`), on stand-ins until the Gemini key is added.
+
+**Not yet checked:** a real Gemini call. That needs the user's key.

@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { config } from "../config.js";
 import type { RetrievedChunk } from "../retrieval.js";
+import { geminiAnswerer } from "./gemini.js";
 
 export interface Turn {
   role: "user" | "assistant";
@@ -34,7 +35,7 @@ export interface Answerer {
 }
 
 // JSON schema for structured outputs (mirrors draftSchema).
-const DRAFT_JSON_SCHEMA = {
+export const DRAFT_JSON_SCHEMA = {
   type: "object",
   additionalProperties: false,
   required: ["status", "answer", "citations", "missing"],
@@ -143,11 +144,19 @@ export function standInAnswerer(): Answerer {
   };
 }
 
+/**
+ * Pick the answer model. AI_PROVIDER forces one; otherwise use whichever key is
+ * set (Claude first, then Gemini). Production refuses to run on the stand-in.
+ */
 export function createAnswerer(): Answerer {
-  if (config.anthropicApiKey) {
+  const want = config.aiProvider;
+  if ((want === "anthropic" || !want) && config.anthropicApiKey) {
     return claudeAnswerer(config.anthropicApiKey, config.anthropicModel ?? "claude-opus-5-5");
   }
-  if (config.isProd) throw new Error("ANTHROPIC_API_KEY must be set in production.");
-  console.warn("[answers] No ANTHROPIC_API_KEY set: answers are OFF; the app will show matching passages instead.");
+  if ((want === "gemini" || !want) && config.geminiApiKey) {
+    return geminiAnswerer(config.geminiApiKey, config.geminiModel ?? "gemini-3.5-flash-lite");
+  }
+  if (config.isProd) throw new Error("Set GEMINI_API_KEY or ANTHROPIC_API_KEY in production.");
+  console.warn("[answers] No AI key set: answers are OFF; the app will show matching passages instead.");
   return standInAnswerer();
 }

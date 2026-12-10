@@ -79,7 +79,8 @@ function fromPglite(lite: PGlite): Db {
 
 /** Open a database connection and bring the schema up to date. */
 export async function openDb(opts: { url?: string; pgliteDir?: string } = {}): Promise<Db> {
-  const url = opts.url ?? config.databaseUrl;
+  // An explicitly requested PGlite directory (tests use "memory") always wins.
+  const url = opts.pgliteDir ? undefined : (opts.url ?? config.databaseUrl);
   let db: Db;
   if (url) {
     db = fromPool(new pg.Pool({ connectionString: url, max: 5 }));

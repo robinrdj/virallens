@@ -5,7 +5,13 @@ import { z } from "zod";
 
 // The .env file lives at the repo root, one level above backend/.
 const here = path.dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: path.resolve(here, "../../.env") });
+// Tests never load .env, so they can't touch a real database or call paid APIs.
+if (!process.env.VITEST) dotenv.config({ path: path.resolve(here, "../../.env"), quiet: true });
+
+// Treat "KEY=" (empty, as copied from .env.example) the same as not set.
+for (const [k, v] of Object.entries(process.env)) {
+  if (v !== undefined && v.trim() === "") delete process.env[k];
+}
 
 /** Treat empty strings and obvious placeholders as "not set". */
 function realValue(v: string | undefined): string | undefined {
@@ -24,7 +30,11 @@ const schema = z.object({
   SESSION_SECRET: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
   EMBEDDING_API_KEY: z.string().optional(),
-  EMBEDDING_PROVIDER: z.enum(["voyage", "openai", "local"]).default("voyage"),
+  // Empty means "pick from whichever keys are set".
+  AI_PROVIDER: z.enum(["gemini", "anthropic", ""]).optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().optional(),
+  EMBEDDING_PROVIDER: z.enum(["gemini", "voyage", "openai", "local", ""]).optional(),
   EMBEDDING_MODEL: z.string().optional(),
   EMBEDDING_BASE_URL: z.string().url().optional(),
   ANTHROPIC_MODEL: z.string().optional(),
@@ -50,7 +60,10 @@ export const config = {
   sessionSecret: sessionSecret ?? "dev-only-insecure-secret-change-me",
   anthropicApiKey: realValue(env.ANTHROPIC_API_KEY),
   embeddingApiKey: realValue(env.EMBEDDING_API_KEY),
-  embeddingProvider: env.EMBEDDING_PROVIDER,
+  aiProvider: env.AI_PROVIDER || undefined,
+  geminiApiKey: realValue(env.GEMINI_API_KEY),
+  geminiModel: realValue(env.GEMINI_MODEL),
+  embeddingProvider: env.EMBEDDING_PROVIDER || undefined,
   embeddingModel: realValue(env.EMBEDDING_MODEL),
   embeddingBaseUrl: realValue(env.EMBEDDING_BASE_URL),
   anthropicModel: realValue(env.ANTHROPIC_MODEL),
