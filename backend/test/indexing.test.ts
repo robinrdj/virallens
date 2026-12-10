@@ -153,6 +153,16 @@ describe("indexing and versions", () => {
     expect(await chunkTexts(up.body.document.id)).toHaveLength(0);
   });
 
+  it("deleting the account deletes every document, version and chunk", async () => {
+    const { agent, user } = await signedInAgent(app);
+    const up = await agent.post("/api/documents").attach("file", Buffer.from("v1 text"), "acct.txt");
+    await agent.post(`/api/documents/${up.body.document.id}/versions`).attach("file", Buffer.from("v2 text"), "acct.txt");
+    expect((await agent.delete("/api/auth/account")).status).toBe(200);
+    for (const table of ["documents", "document_versions", "chunks", "sessions"]) {
+      expect(await db.query(`SELECT 1 FROM ${table} WHERE user_id = $1`, [user.id])).toHaveLength(0);
+    }
+  });
+
   it("re-embeds chunks when the embedding model changes", async () => {
     const { agent } = await signedInAgent(app);
     await agent.post("/api/documents").attach("file", Buffer.from("switch models"), "m.txt");

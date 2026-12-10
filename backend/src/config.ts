@@ -17,7 +17,9 @@ function realValue(v: string | undefined): string | undefined {
 
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  PORT: z.coerce.number().int().positive().default(4000),
+  // Not PORT: hosts set PORT for the public web process (Next.js), and the API
+  // must not grab it. The API listens privately; Next.js forwards /api to it.
+  API_PORT: z.coerce.number().int().positive().default(4000),
   DATABASE_URL: z.string().optional(),
   SESSION_SECRET: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
@@ -40,7 +42,7 @@ if (isProd && !sessionSecret) {
 export const config = {
   env: env.NODE_ENV,
   isProd,
-  port: env.PORT,
+  port: env.API_PORT,
   /** Postgres URL (e.g. Neon). When missing, the app uses embedded PGlite. */
   databaseUrl: realValue(env.DATABASE_URL),
   /** Where embedded PGlite keeps its data. "memory" means in-memory (tests). */

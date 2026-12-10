@@ -72,6 +72,8 @@ export async function verifyLogin(db: Db, email: string, password: string): Prom
 export async function startSession(db: Db, res: Response, userId: string): Promise<void> {
   const token = crypto.randomBytes(32).toString("base64url");
   const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+  // Housekeeping: drop this user's expired sessions.
+  await db.query("DELETE FROM sessions WHERE user_id = $1 AND expires_at <= now()", [userId]);
   await db.query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)", [
     hashToken(token),
     userId,

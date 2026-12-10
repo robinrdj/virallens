@@ -208,6 +208,29 @@ Format per stage: goal, what the AI did, what was checked, what was wrong or cha
 
 ---
 
-## Planned stages (not yet started)
+## Stage 8: Hardening, production start and final docs
 
-8. Hardening and ship: privacy tests, real-document checks, deploy, final docs.
+**Date:** 2026-12-10
+**Goal:** Close gaps, make the app runnable in production, and write the submission docs.
+
+**What the AI did:**
+- "Delete account" in the UI (two-step, no browser pop-up). A new test checks that deleting an account removes every document, version, chunk and session.
+- Expired sessions are cleaned up at login.
+- Security headers: no MIME sniffing, no framing, no referrer leaks, and `Cache-Control: no-store` on every API response (they contain private data).
+- Root `npm start` runs both apps from the production build.
+- The backend listens on `API_PORT` instead of `PORT`, because hosting platforms set `PORT` for the public web process and both apps would have tried to take it.
+- Production refuses to start on the stand-ins (no keys) or without `SESSION_SECRET`.
+- Wrote `README.md` (run, how it works, user needs mapped to features, decisions, what wasn't built, risks), finished `AI_SETUP.md`, and added `DEMO_SCRIPT.md`.
+
+**Where the AI was wrong:**
+- **Port clash in deployment.** The backend read `PORT`, which Next.js also uses. Locally this never showed up, because `.env` is only loaded by the backend. On a host that sets `PORT`, both processes would have competed for it. Caught while writing the deployment instructions, by checking which variables each process reads. Fixed by renaming to `API_PORT`.
+
+**What was checked:**
+- 52 backend tests pass. `npm run build` (both apps) and `eslint` pass.
+- `npm start` from the production build: health check OK, `/api/status` reports stand-in mode, security headers present on pages.
+- With `NODE_ENV=production` and no keys, the backend stops with "EMBEDDING_API_KEY must be set in production".
+
+**Not done (needs the user):**
+- Real API keys: Claude answers and Voyage embeddings haven't been run against the real services yet.
+- Neon connection string and deployment to a public URL.
+- Testing with the user's own real documents (especially tables), and recording the demo video.

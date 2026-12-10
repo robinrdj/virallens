@@ -16,6 +16,7 @@ export function Workspace() {
   const [user, setUser] = useState<User | null>(null);
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [chatKey, setChatKey] = useState(0);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const onAuthError = useCallback(
     (err: unknown) => {
@@ -39,6 +40,11 @@ export function Workspace() {
       .catch(onAuthError);
   }, [loadDocuments, onAuthError]);
 
+  async function deleteAccount() {
+    await api("/auth/account", { method: "DELETE" }).catch(() => {});
+    router.replace("/");
+  }
+
   async function logout() {
     await api("/auth/logout", { method: "POST" }).catch(() => {});
     router.replace("/login");
@@ -54,6 +60,24 @@ export function Workspace() {
         <span className="font-semibold">ViralLens Docs</span>
         <div className="flex items-center gap-3 text-sm">
           <span className="hidden text-muted sm:inline">{user.email}</span>
+          {confirmDelete ? (
+            <>
+              <span className="text-xs text-danger">Delete your account and every document?</span>
+              <button
+                onClick={deleteAccount}
+                className="rounded-md px-2 py-1 text-xs font-medium text-danger hover:bg-background"
+              >
+                Delete for good
+              </button>
+              <button onClick={() => setConfirmDelete(false)} className="rounded-md px-2 py-1 text-xs text-muted">
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button onClick={() => setConfirmDelete(true)} className="text-xs text-muted hover:text-danger">
+              Delete account
+            </button>
+          )}
           <button onClick={logout} className="rounded-md border border-border px-3 py-1 hover:bg-background">
             Log out
           </button>

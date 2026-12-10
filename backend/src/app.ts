@@ -24,6 +24,15 @@ export function createApp(deps: AppDeps) {
   app.disable("x-powered-by");
   // Behind the Next.js server (and a host's proxy in production).
   if (config.isProd) app.set("trust proxy", 1);
+  app.use((_req, res, next) => {
+    res.set({
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      // API responses hold private data: never cache them anywhere.
+      "Cache-Control": "no-store",
+    });
+    next();
+  });
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());
 
