@@ -16,6 +16,12 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  experimental: {
+    // Next.js buffers proxied request bodies and cuts them off at 10MB by default,
+    // which silently broke uploads over 10MB. Keep this above the backend's 25MB
+    // limit so the backend's clear "file too large" error is what users see.
+    proxyClientMaxBodySize: "30mb",
+  },
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${backendUrl}/api/:path*` }];
   },

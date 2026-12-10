@@ -116,9 +116,36 @@ Format per stage: goal, what the AI did, what was checked, what was wrong or cha
 
 ---
 
+## Stage 5: Upload, extraction and document list
+
+**Date:** 2026-12-10
+**Goal:** Upload PDF and text files, extract text page by page (keeping tables readable), list documents, delete them.
+
+**What the AI did:**
+- Tables `documents` (what the user names and manages) and `document_versions` (each upload). The database enforces at most one current version per document.
+- `src/ingest/extract.ts`: PDF text extraction with pdfjs-dist v6, page by page. Text pieces are regrouped into lines by position; wide gaps between pieces become column breaks, and runs of multi-column lines are written as `| a | b | c |` rows so the model can read tables.
+- File type is decided from the file's bytes (`%PDF-` header, no NUL bytes for text), not the browser's claim. Supported: PDF, TXT, MD, CSV, up to 25 MB.
+- Clear errors for scanned PDFs (no OCR), password-protected or damaged PDFs, empty files and unsupported types.
+- Routes: `GET /api/documents`, `POST /api/documents`, `DELETE /api/documents/:id`. Every query includes the user's ID. Someone else's document gets the same 404 as a missing one.
+- Frontend: documents panel with upload, list (version, pages, size) and a two-step delete (no browser pop-up).
+
+**Decisions:**
+- **The original file is never stored.** It's held in memory while it's read, then dropped. Only the extracted text is kept (as chunks, from Stage 6). Less private data at rest, nothing to clean up on disk when a document is deleted, and no file storage to run in production. The cost: the app can't show the original PDF page, only the cited text, and re-indexing needs a re-upload.
+- **Reject scanned PDFs instead of indexing nothing.** A scan with no text layer would upload "successfully" and then never answer anything, which is worse than a clear message.
+- **Processing happens during the upload request.** Simple and good enough for typical files. Very large PDFs make the user wait; a background job queue is listed as future work.
+
+**Where the AI was wrong:**
+1. **Wrong claim about the Next.js upload size limit (Stage 3, caught here).** In Stage 3 the AI read the docs and concluded the 10 MB body limit applied only to middleware, not to rewrites. A real 15 MB upload through the frontend failed with a 500: the Next.js log showed "Request body exceeded 10MB" and the backend got a cut-off upload. Caught by testing uploads through the frontend URL rather than directly against the backend. Fixed by setting `experimental.proxyClientMaxBodySize: "30mb"` (above the backend's 25 MB limit, so users get the backend's clear "file too large" message). Also mapped aborted uploads to a 400 instead of a 500.
+2. **Outdated pdfjs options.** The AI used `isEvalSupported: false`, which pdfjs v6 removed (the risky code path it guarded is gone), and passed a Windows path with a trailing `\` for fonts, which pdfjs rejects. Caught by the type checker and by the extraction tests.
+
+**What was checked:**
+- 11 new tests (22 total) pass: page numbers kept, table rows rebuilt from a generated PDF, normal words not split into columns, upload and list, text and Markdown accepted, binary and Word files rejected, scanned and damaged PDFs rejected with clear messages, login required, another user can't see or delete your document, delete removes all versions, malformed IDs return 404.
+- Through the frontend: a 15 MB file uploads (201), a 26 MB file gets "File is too large (25 MB max)." (413).
+
+---
+
 ## Planned stages (not yet started)
 
-5. Upload and document list: PDF and text upload, text extraction, list, delete.
 6. Indexing and versions: chunking, embeddings, replace-on-new-version, full delete.
 7. Questions and cited answers: scoped search, grounded answers, "not found" rule, source links.
 8. Hardening and ship: privacy tests, real-document checks, deploy, final docs.

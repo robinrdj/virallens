@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
+import { DocumentsPanel, type DocumentSummary } from "./DocumentsPanel";
 
 interface User {
   id: string;
@@ -12,14 +13,29 @@ interface User {
 export function Workspace() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
+  const [documents, setDocuments] = useState<DocumentSummary[]>([]);
+
+  const onAuthError = useCallback(
+    (err: unknown) => {
+      if (err instanceof ApiError && err.status === 401) router.replace("/login");
+    },
+    [router],
+  );
+
+  const loadDocuments = useCallback(() => {
+    api<{ documents: DocumentSummary[] }>("/documents")
+      .then((r) => setDocuments(r.documents))
+      .catch(onAuthError);
+  }, [onAuthError]);
 
   useEffect(() => {
     api<{ user: User }>("/auth/me")
-      .then((r) => setUser(r.user))
-      .catch((err) => {
-        if (err instanceof ApiError && err.status === 401) router.replace("/login");
-      });
-  }, [router]);
+      .then((r) => {
+        setUser(r.user);
+        loadDocuments();
+      })
+      .catch(onAuthError);
+  }, [loadDocuments, onAuthError]);
 
   async function logout() {
     await api("/auth/logout", { method: "POST" }).catch(() => {});
@@ -43,8 +59,7 @@ export function Workspace() {
       </header>
       <div className="flex flex-1 flex-col md:flex-row">
         <aside className="w-full border-b border-border bg-surface p-4 md:w-80 md:border-b-0 md:border-r">
-          <h2 className="text-sm font-semibold">Your documents</h2>
-          <p className="mt-2 text-sm text-muted">Upload arrives in Stage 5.</p>
+          <DocumentsPanel documents={documents} onChange={loadDocuments} />
         </aside>
         <main className="flex flex-1 flex-col p-4">
           <h2 className="text-sm font-semibold">Ask a question</h2>

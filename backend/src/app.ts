@@ -3,6 +3,7 @@ import cookieParser from "cookie-parser";
 import type { Db } from "./db/index.js";
 import { config } from "./config.js";
 import { authRouter } from "./routes/auth.js";
+import { documentsRouter } from "./routes/documents.js";
 
 export interface AppDeps {
   db: Db;
@@ -25,6 +26,7 @@ export function createApp(deps: AppDeps) {
   });
 
   app.use("/api/auth", authRouter(deps.db, { rateLimit: deps.rateLimit }));
+  app.use("/api/documents", documentsRouter(deps.db));
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });
