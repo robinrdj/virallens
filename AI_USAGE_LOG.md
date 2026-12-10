@@ -263,3 +263,19 @@ Format per stage: goal, what the AI did, what was checked, what was wrong or cha
 - The app starts against Neon (`/api/health` returns `"db":"postgres"`), on stand-ins until the Gemini key is added.
 
 **Not yet checked:** a real Gemini call. That needs the user's key.
+
+---
+
+## First real test with Gemini
+
+**Date:** 2026-12-11
+The user added `GEMINI_API_KEY`. The AI ran the app against Neon with real Gemini calls, using a temporary account that it deleted afterwards.
+
+- Start-up: `database: postgres, embeddings: gemini:gemini-embedding-2, answers: gemini:gemini-3.5-flash-lite`.
+- Upload of a 2-page PDF with a pricing table: about 3 seconds, 2 chunks.
+- "How much does the Pro plan cost per year?" → answered "$250 per year", citing page 2 with the verified quote `| Pro | $25 | $250 |`.
+- "What is the notice period to terminate, and what is the late payment fee?" → both facts, cited to page 1.
+- "Does the agreement allow pets in the office?" → `not_found`, with no guess.
+- After uploading version 2 (Pro $290, notice 90 days), the same questions returned only the new values, cited as v2.
+
+**Limitation noticed:** quote checks work per source, not per sentence. In the two-part answer, both sentences cited S1, but the one quote supplied covered only the notice period. The late-fee sentence was true and its text is in S1, but no quote backed that exact sentence. A stricter version would require one verified quote per cited sentence. Added to the risks.
