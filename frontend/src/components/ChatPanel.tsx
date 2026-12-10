@@ -28,8 +28,8 @@ type Message = { role: "user"; text: string } | { role: "assistant"; answer: Ans
 const STATUS_LABEL: Partial<Record<Status, { text: string; tone: string }>> = {
   partial: { text: "Partly answered", tone: "text-amber-700 dark:text-amber-400" },
   not_found: { text: "Not in your documents", tone: "text-muted" },
-  unverified: { text: "Answer withheld: couldn't be verified", tone: "text-danger" },
-  passages: { text: "Matching passages (AI answers off)", tone: "text-muted" },
+  unverified: { text: "No verified answer", tone: "text-danger" },
+  passages: { text: "AI answers are off", tone: "text-muted" },
   declined: { text: "Couldn't answer", tone: "text-muted" },
 };
 
@@ -56,7 +56,15 @@ function AnswerText({ text, onCite }: { text: string; onCite: (id: string) => vo
   );
 }
 
-function CitationCard({ c, highlighted }: { c: Citation; highlighted: boolean }) {
+/** Table rows are stored as "| a | b |"; show them as "a · b" in quotes. */
+function readable(text: string) {
+  return text
+    .split("\n")
+    .map((l) => (l.trim().startsWith("|") ? l.replace(/^\s*\|\s*|\s*\|\s*$/g, "").replace(/\s*\|\s*/g, " · ") : l))
+    .join("\n");
+}
+
+function CitationCard({ c, highlighted, kind }: { c: Citation; highlighted: boolean; kind: "quote" | "related" }) {
   const [open, setOpen] = useState(false);
   return (
     <li
@@ -66,19 +74,26 @@ function CitationCard({ c, highlighted }: { c: Citation; highlighted: boolean })
       }`}
     >
       <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
-        <span className="rounded bg-accent/15 px-1 font-semibold text-accent">{c.id.slice(1)}</span>
+        {kind === "quote" && <span className="rounded bg-accent/15 px-1 font-semibold text-accent">{c.id.slice(1)}</span>}
         <span className="font-medium text-foreground">{c.documentTitle}</span>
-        <span>page {c.page}</span>
-        <span>v{c.version}</span>
+        <span>· page {c.page}</span>
+        {c.version > 1 && <span>· version {c.version} (latest)</span>}
       </div>
-      <blockquote className="mt-2 border-l-2 border-accent pl-2 italic">{c.quote}</blockquote>
-      <button onClick={() => setOpen((o) => !o)} className="mt-2 text-xs text-accent underline">
-        {open ? "Hide passage" : "Show full passage"}
+      {kind === "quote" ? (
+        <blockquote className="mt-2 border-l-2 border-accent pl-2 italic">&ldquo;{readable(c.quote)}&rdquo;</blockquote>
+      ) : (
+        <p className="mt-2 text-muted">{readable(c.quote)}</p>
+      )}
+      <button onClick={() => setOpen((o) => !o)} className="mt-2 text-xs text-accent underline" aria-expanded={open}>
+        {open ? `Hide the text from page ${c.page}` : `Show more from page ${c.page}`}
       </button>
       {open && (
-        <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-surface p-2 font-mono text-xs">
-          {c.excerpt}
-        </pre>
+        <div className="mt-2 rounded bg-surface p-2">
+          <p className="mb-1 text-xs text-muted">
+            Text around this {kind === "quote" ? "quote" : "part"} on page {c.page}, as read from your document:
+          </p>
+          <p className="max-h-64 overflow-auto whitespace-pre-wrap text-xs leading-relaxed">{readable(c.excerpt)}</p>
+        </div>
       )}
     </li>
   );
@@ -102,14 +117,24 @@ function AssistantMessage({ answer }: { answer: Answer }) {
       )}
       {answer.citations.length > 0 && (
         <div className="mt-4">
-          <p className="mb-2 text-xs font-semibold text-muted">
-            {answer.status === "answered" || answer.status === "partial"
-              ? "Sources (quotes checked against your documents)"
-              : "Closest passages"}
-          </p>
+          {answer.status === "answered" || answer.status === "partial" ? (
+            <>
+              <p className="text-xs font-semibold text-muted">Where this answer comes from</p>
+              <p className="mb-2 text-xs text-muted">
+                Each quote below was found word for word in your document. The numbers in the answer point to them.
+              </p>
+            </>
+          ) : (
+            <p className="mb-2 text-xs font-semibold text-muted">Related parts of your documents</p>
+          )}
           <ul className="flex flex-col gap-2">
             {answer.citations.map((c) => (
-              <CitationCard key={c.id} c={c} highlighted={highlight === c.id} />
+              <CitationCard
+                key={c.id}
+                c={c}
+                highlighted={highlight === c.id}
+                kind={answer.status === "answered" || answer.status === "partial" ? "quote" : "related"}
+              />
             ))}
           </ul>
         </div>

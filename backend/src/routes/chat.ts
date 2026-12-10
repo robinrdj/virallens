@@ -3,7 +3,7 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import type { Db } from "../db/index.js";
 import type { Embedder } from "../ai/embeddings.js";
-import type { Answerer } from "../ai/answerer.js";
+import { ProviderBusyError, type Answerer } from "../ai/answerer.js";
 import { HttpError, currentUser, requireAuth } from "../auth.js";
 import { answerQuestion } from "../qa.js";
 
@@ -39,6 +39,10 @@ export function chatRouter(db: Db, embedder: Embedder, answerer: Answerer, opts:
     try {
       res.json(await answerQuestion(db, embedder, answerer, currentUser(req).id, question, history));
     } catch (err) {
+      if (err instanceof ProviderBusyError) {
+        console.warn("[chat] AI provider busy after retries");
+        throw new HttpError(503, "The AI service is busy right now (common on the free tier). Please try again in a minute.");
+      }
       console.error(err);
       throw new HttpError(502, "Couldn't get an answer right now. Please try again.");
     }

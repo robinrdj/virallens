@@ -2,8 +2,16 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDb, type Db } from "../src/db/index.js";
 import { createApp } from "../src/app.js";
 import { localHashEmbedder } from "../src/ai/embeddings.js";
-import { buildUserMessage, type Answerer, type Draft, type Source, type Turn } from "../src/ai/answerer.js";
-import { quoteAppearsIn, verifyDraft } from "../src/qa.js";
+import {
+  ProviderBusyError,
+  buildUserMessage,
+  type Answerer,
+  type ContextScope,
+  type Draft,
+  type Source,
+  type Turn,
+} from "../src/ai/answerer.js";
+import { FULL_CONTEXT_CHARS, quoteAppearsIn, verifyDraft } from "../src/qa.js";
 import { retrieve } from "../src/retrieval.js";
 import { makePdf, signedInAgent } from "./helpers.js";
 
@@ -12,12 +20,12 @@ const embedder = localHashEmbedder();
 
 /** A fake model: records what it was shown and returns whatever the test scripts. */
 function scriptedAnswerer(respond: (sources: Source[], question: string) => Draft) {
-  const calls: { question: string; history: Turn[]; sources: Source[] }[] = [];
+  const calls: { question: string; history: Turn[]; sources: Source[]; scope?: ContextScope }[] = [];
   const answerer: Answerer = {
     model: "test:scripted",
     isStandIn: false,
-    async answer(question, history, sources) {
-      calls.push({ question, history, sources });
+    async answer(question, history, sources, scope) {
+      calls.push({ question, history, sources, scope });
       return { kind: "draft", draft: respond(sources, question) };
     },
   };
@@ -50,6 +58,13 @@ describe("quote verification", () => {
     expect(quoteAppearsIn("Refunds are permitted within 30 days", passage)).toBe(false);
     expect(quoteAppearsIn("Refunds are allowed within 60 days", passage)).toBe(false);
     expect(quoteAppearsIn("Pro", passage)).toBe(false);
+  });
+
+  it("forgives a dropped word in a long quote, but not a changed number", () => {
+    const long = "The supplier shall deliver all goods to the main warehouse within 14 business days of the order date.";
+    expect(quoteAppearsIn("The supplier shall deliver all goods to the warehouse within 14 business days of the order date", long)).toBe(true);
+    expect(quoteAppearsIn("The supplier shall deliver all goods to the main warehouse within 41 business days", long)).toBe(false);
+    expect(quoteAppearsIn("The buyer must collect the goods from the main warehouse within 14 days", long)).toBe(false);
   });
 });
 
@@ -95,6 +110,28 @@ describe("verifyDraft", () => {
     );
     expect(out.status).toBe("unverified");
     expect(out.answer).not.toContain("90 days");
+  });
+
+  it("credits a quote found in a neighbouring part of the same document to its real page", () => {
+    const out = verifyDraft(
+      { status: "answered", answer: "Rent is due monthly [S1].", citations: [{ source: "S1", quote: "Rent is due monthly" }], missing: "" },
+      [sources[0], { ...sources[1], documentId: "d1", page: 5 }],
+    );
+    expect(out.status).toBe("answered");
+    expect(out.citations[0]).toMatchObject({ id: "S1", page: 5 });
+  });
+
+  it("splits grouped markers like [S1, S2] and keeps only verified ones", () => {
+    const out = verifyDraft(
+      {
+        status: "answered",
+        answer: "Notice is 30 days and rent is monthly [S1, S2].",
+        citations: [{ source: "S1", quote: "Notice period is 30 days" }],
+        missing: "",
+      },
+      sources,
+    );
+    expect(out.answer).toBe("Notice is 30 days and rent is monthly [S1].");
   });
 
   it("passes not_found through", () => {
@@ -169,6 +206,46 @@ describe("chat API", () => {
     expect(res.body).toMatchObject({ status: "passages", mode: "stand-in" });
     expect(res.body.answer).toMatch(/switched off/);
     expect(res.body.citations[0]).toMatchObject({ documentTitle: "warranty", page: 1 });
+  });
+
+  it("sends a small library whole, in reading order, so summaries and counts work", async () => {
+    const { answerer, calls } = scriptedAnswerer(() => ({ status: "not_found", answer: "No.", citations: [], missing: "" }));
+    const app = createApp({ db, embedder, answerer, rateLimit: false });
+    const { agent } = await signedInAgent(app);
+    const pages = Array.from({ length: 6 }, (_, i) => [`Page ${i + 1} text about topic ${i + 1}.`]);
+    await agent.post("/api/documents").attach("file", await makePdf(pages), "report.pdf");
+    await agent.post("/api/chat").send({ question: "Summarise this document" });
+    expect(calls[0].scope).toBe("whole");
+    expect(calls[0].sources.map((s) => s.page)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("sends only the best-matching passages when the library is too big to send whole", async () => {
+    const { answerer, calls } = scriptedAnswerer(() => ({ status: "not_found", answer: "No.", citations: [], missing: "" }));
+    const app = createApp({ db, embedder, answerer, rateLimit: false });
+    const { agent } = await signedInAgent(app);
+    const line = "Routine filler text that says nothing in particular, used for testing.";
+    const big = Array.from({ length: Math.ceil(FULL_CONTEXT_CHARS / line.length) + 100 }, () => line).join("\n");
+    await agent.post("/api/documents").attach("file", Buffer.from(`${big}\nThe secret code is ZEBRA-42.`), "big.txt");
+    await agent.post("/api/chat").send({ question: "What is the secret code ZEBRA-42?" });
+    expect(calls[0].scope).toBe("excerpts");
+    expect(calls[0].sources.length).toBeLessThanOrEqual(12);
+    expect(calls[0].sources.some((s) => s.content.includes("ZEBRA-42"))).toBe(true);
+  });
+
+  it("says clearly when the AI provider is busy", async () => {
+    const busy: Answerer = {
+      model: "test:busy",
+      isStandIn: false,
+      answer: async () => {
+        throw new ProviderBusyError();
+      },
+    };
+    const app = createApp({ db, embedder, answerer: busy, rateLimit: false });
+    const { agent } = await signedInAgent(app);
+    await agent.post("/api/documents").attach("file", Buffer.from("Some text here."), "busy.txt");
+    const res = await agent.post("/api/chat").send({ question: "Anything?" });
+    expect(res.status).toBe(503);
+    expect(res.body.error).toMatch(/busy right now/);
   });
 
   it("tells a new user to upload first, without calling the model", async () => {

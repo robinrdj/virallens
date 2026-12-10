@@ -2,6 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import { EMBEDDING_DIMS, type Embedder } from "./embeddings.js";
 import {
   DRAFT_JSON_SCHEMA,
+  ProviderBusyError,
   SYSTEM_PROMPT,
   buildUserMessage,
   draftSchema,
@@ -23,13 +24,18 @@ function isRetryable(err: unknown): boolean {
   return status === 429 || (typeof status === "number" && status >= 500);
 }
 
-/** Free-tier limits are low, so back off and retry on 429s instead of failing the upload. */
+/**
+ * The free tier is often rate-limited (429) or overloaded (503), so back off
+ * and retry. If it's still busy after the last attempt, throw ProviderBusyError
+ * so the user gets a clear "try again shortly" message.
+ */
 async function withRetry<T>(fn: () => Promise<T>, attempts = 5): Promise<T> {
   for (let i = 0; ; i++) {
     try {
       return await fn();
     } catch (err) {
-      if (i >= attempts - 1 || !isRetryable(err)) throw err;
+      if (!isRetryable(err)) throw err;
+      if (i >= attempts - 1) throw new ProviderBusyError(err);
       const wait = 1000 * 2 ** i;
       const status = (err as { status?: number })?.status ?? "?";
       console.warn(`[gemini] HTTP ${status} (rate limit or server error); retrying in ${wait / 1000}s`);
@@ -49,17 +55,24 @@ export function geminiAnswerer(apiKey: string, model: string): Answerer {
   return {
     model: `gemini:${model}`,
     isStandIn: false,
-    async answer(question, history, sources) {
-      const interaction = await withRetry(() =>
-        ai.interactions.create({
-          model,
-          system_instruction: SYSTEM_PROMPT,
-          input: historyText(history) + buildUserMessage(question, sources),
-          response_format: { type: "text", mime_type: "application/json", schema: DRAFT_JSON_SCHEMA },
-          generation_config: { thinking_level: "low", max_output_tokens: 8192 },
-          // Don't keep this request on Google's side for later retrieval.
-          store: false,
-        }),
+    async answer(question, history, sources, scope) {
+      const interaction = await withRetry(
+        () =>
+          ai.interactions.create(
+            {
+              model,
+              system_instruction: SYSTEM_PROMPT,
+              input: historyText(history) + buildUserMessage(question, sources, scope),
+              response_format: { type: "text", mime_type: "application/json", schema: DRAFT_JSON_SCHEMA },
+              // Medium thinking: summaries and counts across a document need some reasoning.
+              generation_config: { thinking_level: "medium", max_output_tokens: 16384 },
+              // Don't keep this request on Google's side for later retrieval.
+              store: false,
+            },
+            // Our own retry loop (logged) replaces the SDK's silent one.
+            { timeout: 90_000, maxRetries: 0 },
+          ),
+        5,
       );
       const text = interaction.output_text ?? "";
       if (!text.trim()) throw new Error("Gemini returned no output");

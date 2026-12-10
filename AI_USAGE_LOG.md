@@ -306,3 +306,32 @@ The AI used the Claude in Chrome extension to go through the app as a user, with
 - **The "New version" and "Upload" buttons themselves** open the system file picker, which can't be automated. The upload code they call was exercised.
 
 **Noticed:** some answers took 15–20 seconds on the free Gemini tier. The log didn't show whether this was slow responses or rate-limit retries, because retries weren't logged. Added a log line for each retry.
+
+---
+
+## Answer quality and the sources display (user feedback)
+
+**Date:** 2026-12-11
+**User feedback:** with an 11-page PDF of tables, "what is this pdf about?" got a one-line answer, and "how many tables are there and can you summarise the entire pdf in 3 paras" got "Answer withheld". The user also found "Show full passage" confusing.
+
+**Root causes (AI design mistakes):**
+1. **Only 8 passages were ever sent to the model.** That suits fact lookups but can't support overviews, summaries or counts across a document. With fragments, the model wrote a thin answer or one whose quotes failed the check, so it was withheld.
+2. **The prompt said "keep answers short"**, which overrode requests like "in 3 paragraphs".
+3. **Quote checking was all-or-nothing exact matching**, so a single dropped word sank a correct citation.
+4. **Unclear UI:** "Show full passage" didn't say what it shows, and the fallback cards showed a chunk's first line (often just a heading like "Design and build").
+
+**What changed:**
+- **Whole-document context for small libraries.** If all of a user's current documents fit in about 160,000 characters (roughly 40,000 tokens, which covers most reports and contracts), the model gets all of them, in reading order, labelled as complete. Bigger libraries still get the 12 best-matching passages, and the model is told it only has excerpts, so whole-document questions come back "partial" with an explanation.
+- **Prompt:** match the answer length to the question and follow requested formats; how to handle summaries and counts; quotes must be one exact phrase or sentence of 5 to 25 words from a single line.
+- **Quote checking:** still exact first. Quotes of 5+ words may also match nearly exactly (85% of the words in order within a passage window of similar length), but every number must match exactly. This forgives a dropped word but not a paraphrase or a changed figure. A quote found in the neighbouring chunk of the same document is credited to its real page. Grouped markers like `[S3, S4]` are handled.
+- **Gemini:** thinking level raised from low to medium. The SDK's silent retries are off; the app's own retries are logged, and there are more of them (4 retries over about 15 seconds). If the provider is still busy, the user gets "The AI service is busy right now… try again in a minute" instead of a generic error.
+- **Sources UI:** a "Where this answer comes from" heading explains that each quote was found word for word. Cards read "document · page N", table rows show as "Pro · $25 · $250", "Show more from page N" replaces "Show full passage", and fallback cards show a real snippet under "Related parts of your documents".
+
+**Checked with real Gemini** (6-page report with 4 captioned tables, temporary account, deleted afterwards):
+- "what is this pdf about?" → an overview covering every section.
+- "how many tables… summarise in 3 paras" → "There are 4 tables" (correct), then 3 paragraphs citing all 6 pages, in 6 seconds.
+- 58 tests pass (6 new: whole vs excerpt context, near-exact quotes, neighbouring-chunk credit, grouped markers, the busy message).
+
+**Free-tier reliability:** while testing, `gemini-3.5-flash-lite` sometimes returned 503 "high demand", and the larger free models were unavailable (503 or no response within 25–40 seconds). This is why retries were extended.
+
+**Mistake during the browser check:** to view the new sources UI, the AI tried to switch the Chrome tab to the temporary test account by setting its session cookie with JavaScript. Chrome ignores that when an httpOnly cookie with the same name exists, and the user's own login cookie was there, so the tab was the user's real account. The AI sent one question in that account before noticing the account email in the header, then stopped and closed the tab. Nothing was changed or deleted. **Lesson:** check which account is active before acting in a browser the user also uses, or use a separate browser profile for tests.
