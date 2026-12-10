@@ -88,9 +88,36 @@ Format per stage: goal, what the AI did, what was checked, what was wrong or cha
 
 ---
 
+## Stage 4: Accounts
+
+**Date:** 2026-12-10
+**Goal:** Sign up, log in, log out and delete account, with a trusted per-user identity for every later query.
+
+**What the AI did:**
+- Tables `users` (unique email, case-insensitive) and `sessions`.
+- Passwords hashed with bcrypt (cost 12).
+- Server-side sessions: a random 32-byte token goes in an httpOnly, SameSite=Lax cookie (Secure in production). The database stores only the token's SHA-256 hash.
+- `requireAuth` middleware sets `req.user` from the session. It's the only trusted source of identity, as required by `CLAUDE.md`.
+- Routes: `POST /api/auth/signup`, `/login`, `/logout`, `GET /me`, `DELETE /account`. Rate limit on signup and login (30 per 15 minutes per IP).
+- Frontend: `/login` and `/signup` forms, and a workspace at `/app` that redirects to `/login` without a session and has a log-out button.
+
+**Decisions:**
+- **Server-side sessions instead of JWTs.** With a JWT, logging out only deletes the browser's copy; a stolen token keeps working until it expires. With a session table, logout and account deletion revoke access immediately. The cost is one indexed query per request, which is negligible here.
+- **Own auth code instead of an auth library.** About 150 lines, no third-party service, and every line is covered by tests. A library would add a dependency and configuration for features this version doesn't use (OAuth, email verification).
+- **Same error for wrong password and unknown email,** with a dummy bcrypt check so timing doesn't reveal which emails have accounts. Signup still says "account exists", which reveals that an email is registered; acceptable for this version and noted as a risk.
+
+**Where the AI was wrong:**
+- Nothing caught in this stage.
+
+**What was checked:**
+- 8 new tests pass (11 total): signup sets an httpOnly SameSite cookie, duplicate email in any case is rejected, invalid input returns 400, wrong password and unknown email get the same error, forged cookies are rejected, a token replayed after logout fails, only token hashes are stored, account deletion removes the user and sessions.
+- Through the frontend (`localhost:3000/api/...`): signup, `/me`, logout, then `/me` returns 401.
+- `next build` and `eslint` pass.
+
+---
+
 ## Planned stages (not yet started)
 
-4. Accounts: sign up, log in, log out, per-user session.
 5. Upload and document list: PDF and text upload, text extraction, list, delete.
 6. Indexing and versions: chunking, embeddings, replace-on-new-version, full delete.
 7. Questions and cited answers: scoped search, grounded answers, "not found" rule, source links.
