@@ -279,3 +279,30 @@ The user added `GEMINI_API_KEY`. The AI ran the app against Neon with real Gemin
 - After uploading version 2 (Pro $290, notice 90 days), the same questions returned only the new values, cited as v2.
 
 **Limitation noticed:** quote checks work per source, not per sentence. In the two-part answer, both sentences cited S1, but the one quote supplied covered only the notice period. The late-fee sentence was true and its text is in S1, but no quote backed that exact sentence. A stricter version would require one verified quote per cited sentence. Added to the risks.
+
+---
+
+## Browser check in Chrome
+
+**Date:** 2026-12-11
+The AI used the Claude in Chrome extension to go through the app as a user, with real Gemini calls and a temporary account it deleted at the end.
+
+**Checked and working:**
+- Landing page, sign-up (a too-short password is caught with a clear message), redirect to the workspace.
+- Upload of a 2-page PDF with a table (handed to the page's file input, because the native file picker can't be automated): "Reading and indexing…", then the card shows v1, 2 pages.
+- Question about the table: "$250 annually", source card with document, page 2, v1 and the table-row quote. "Show full passage" shows the whole table. Clicking a source marker highlights its card.
+- Follow-up "And what about Enterprise?" → "$900 annually": conversation context works.
+- Unanswerable question → "NOT IN YOUR DOCUMENTS" plus what's missing.
+- New version: the card shows v2; a two-part question returned only the new values ($290, 90 days), each cited v2. Re-uploading the same file as a separate document was blocked with a clear message.
+- Delete document: two-step in-page confirmation, then the list empties and the conversation clears.
+- Delete account: returns to the home page; the session is ended and the deleted account can't log in.
+- No errors in the browser console.
+
+**Where the AI was wrong:**
+- **Desktop layout overflowed.** In Stage 7 the AI gave the workspace `h-dvh` (one screen tall) but left `flex-1` on it, which lets the content stretch it. Once a few answers built up, the whole page scrolled and the question box was pushed below the window. Not visible in any test, because tests don't render pages. Caught by measuring the page in Chrome (820px of content in a 776px window). Fixed with `md:flex-none md:overflow-hidden`; re-measured at exactly 776px.
+
+**Not checked:**
+- **Phone layout.** Resizing the window had no effect (Chrome was maximized), and previewing in a frame was blocked by the app's own `X-Frame-Options: DENY` header, which confirms the header works. Left unverified rather than weaken the header.
+- **The "New version" and "Upload" buttons themselves** open the system file picker, which can't be automated. The upload code they call was exercised.
+
+**Noticed:** some answers took 15–20 seconds on the free Gemini tier. The log didn't show whether this was slow responses or rate-limit retries, because retries weren't logged. Added a log line for each retry.

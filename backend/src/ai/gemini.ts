@@ -30,7 +30,10 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 5): Promise<T> {
       return await fn();
     } catch (err) {
       if (i >= attempts - 1 || !isRetryable(err)) throw err;
-      await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
+      const wait = 1000 * 2 ** i;
+      const status = (err as { status?: number })?.status ?? "?";
+      console.warn(`[gemini] HTTP ${status} (rate limit or server error); retrying in ${wait / 1000}s`);
+      await new Promise((r) => setTimeout(r, wait));
     }
   }
 }

@@ -55,7 +55,9 @@ export function Workspace() {
   }
 
   return (
-    <div className="flex flex-1 flex-col md:h-dvh">
+    // On desktop the workspace is exactly one screen tall and the panels scroll inside it.
+    // flex-none stops flex-1 from letting the content stretch it past the screen.
+    <div className="flex flex-1 flex-col md:h-dvh md:flex-none md:overflow-hidden">
       <header className="flex items-center justify-between border-b border-border bg-surface px-4 py-3">
         <span className="font-semibold">ViralLens Docs</span>
         <div className="flex items-center gap-3 text-sm">
