@@ -65,4 +65,31 @@ export const migrations: Migration[] = [
       "CREATE UNIQUE INDEX document_versions_one_current ON document_versions (document_id) WHERE is_current",
     ],
   },
+  {
+    id: "004_chunks",
+    statements: [
+      // Chunks exist only for the current version of a document: older versions'
+      // chunks are deleted when a new version replaces them.
+      `CREATE TABLE chunks (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        version_id uuid NOT NULL REFERENCES document_versions(id) ON DELETE CASCADE,
+        document_id uuid NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        chunk_index int NOT NULL,
+        page int NOT NULL,
+        content text NOT NULL,
+        embedding vector(1024) NOT NULL,
+        embedding_model text NOT NULL,
+        tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', content)) STORED
+      )`,
+      // Search is always "this user's chunks", so the user index is the main path.
+      // No approximate (HNSW) index: with a per-user filter it can silently miss
+      // results, and an exact scan over one user's chunks is fast at this scale.
+      "CREATE INDEX chunks_user_idx ON chunks (user_id)",
+      "CREATE INDEX chunks_version_idx ON chunks (version_id)",
+      "CREATE INDEX chunks_tsv_idx ON chunks USING gin (tsv)",
+      // Pages with no readable text, shown to the user as a warning.
+      "ALTER TABLE document_versions ADD COLUMN empty_pages int[] NOT NULL DEFAULT '{}'",
+    ],
+  },
 ];

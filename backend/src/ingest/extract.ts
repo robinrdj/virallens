@@ -144,8 +144,14 @@ function normalise(text: string): string {
     .trim();
 }
 
-/** True when a PDF yielded (almost) no text, e.g. a scan. We don't OCR. */
+const textChars = (p: Page) => p.text.replace(/\s/g, "").length;
+
+/** True when a PDF yielded (almost) no text at all, e.g. a scan. We don't OCR. */
 export function looksScanned(pages: Page[]): boolean {
-  const chars = pages.reduce((n, p) => n + p.text.replace(/\s/g, "").length, 0);
-  return pages.length > 0 && chars < 20 * pages.length;
+  return pages.length > 0 && pages.reduce((n, p) => n + textChars(p), 0) < 20;
+}
+
+/** Pages with no readable text (often scanned pages inside an otherwise digital PDF). */
+export function emptyPageNumbers(pages: Page[]): number[] {
+  return pages.filter((p) => textChars(p) < 3).map((p) => p.page);
 }

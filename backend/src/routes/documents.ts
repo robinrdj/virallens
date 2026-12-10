@@ -2,13 +2,21 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import multer from "multer";
 import { z } from "zod";
 import type { Db } from "../db/index.js";
+import type { Embedder } from "../ai/embeddings.js";
 import { HttpError, currentUser, requireAuth } from "../auth.js";
-import { createDocument, deleteDocument, listDocuments, type UploadedFile } from "../documents.js";
+import {
+  addVersion,
+  createDocument,
+  deleteDocument,
+  listDocuments,
+  listVersions,
+  type UploadedFile,
+} from "../documents.js";
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 // Files are held in memory only while they're processed. The original file is
-// never written to disk or stored: only the extracted text is kept.
+// never written to disk or stored: only the extracted text chunks are kept.
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
@@ -42,7 +50,7 @@ export function parseId(raw: unknown): string {
   return parsed.data;
 }
 
-export function documentsRouter(db: Db) {
+export function documentsRouter(db: Db, embedder: Embedder) {
   const router = Router();
   router.use(requireAuth(db));
 
@@ -51,7 +59,16 @@ export function documentsRouter(db: Db) {
   });
 
   router.post("/", singleFile, async (req, res) => {
-    const doc = await createDocument(db, currentUser(req).id, fileFromRequest(req));
+    const doc = await createDocument(db, embedder, currentUser(req).id, fileFromRequest(req));
+    res.status(201).json({ document: doc });
+  });
+
+  router.get("/:id/versions", async (req, res) => {
+    res.json({ versions: await listVersions(db, currentUser(req).id, parseId(req.params.id)) });
+  });
+
+  router.post("/:id/versions", singleFile, async (req, res) => {
+    const doc = await addVersion(db, embedder, currentUser(req).id, parseId(req.params.id), fileFromRequest(req));
     res.status(201).json({ document: doc });
   });
 

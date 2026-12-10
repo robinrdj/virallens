@@ -144,8 +144,39 @@ Format per stage: goal, what the AI did, what was checked, what was wrong or cha
 
 ---
 
+## Stage 6: Chunking, embeddings and versions
+
+**Date:** 2026-12-10
+**Goal:** Turn each upload into searchable chunks, support new versions that fully replace old ones, and keep delete complete.
+
+**What the AI did:**
+- `src/ingest/chunk.ts`: chunks of about 1,200 characters with 200 characters of overlap. A chunk never spans two pages (so each citation is one exact page), never cuts a table row, and repeats the table's header row when a table continues into the next chunk.
+- `src/ai/embeddings.ts`: one `Embedder` interface with three implementations: Voyage AI (default), OpenAI, and an **offline stand-in** that hashes words into vectors. The stand-in is used until a real key is supplied, as agreed. It's labelled in code, logs and docs, and production refuses to start without a real key.
+- `chunks` table: text, page, owner, 1024-dimension vector, the embedding model's name, and a full-text index (used for keyword search in Stage 7).
+- New version (`POST /api/documents/:id/versions`): in one transaction, the new version becomes current and the old versions' chunks are deleted. Old versions keep only metadata (number, filename, date) for history.
+- Everything slow or failure-prone (reading, chunking, embedding) runs before anything is written, so a failed upload leaves nothing behind.
+- When the embedding model changes (for example, the stand-in is swapped for Voyage), the server re-embeds stored chunks at start-up. This works because chunk text is stored, even though original files aren't.
+- Frontend: "New version" button per document, a confirmation that answers now use only the new version, and a warning listing pages with no readable text.
+
+**Decisions:**
+- **Old versions' text is deleted, not just hidden.** "Answers must not come from the old version" is then guaranteed by the data, not by remembering a filter in every query.
+- **Same-name uploads are blocked.** Uploading `Handbook.pdf` when you already have `Handbook.pdf` returns a message pointing to "New version". An identical file is also rejected. This closes the most likely way stale answers sneak in: two copies side by side.
+- **No approximate vector index (HNSW).** With a per-user filter, an approximate index can silently return too few results. An exact scan over one user's chunks is fast at this size and always correct. Revisit if users reach tens of thousands of chunks.
+- **Embedding model recorded per chunk,** so vectors from different models are never compared.
+
+**Where the AI was wrong:**
+1. **Outdated embedding provider details.** From memory, the AI would have used `voyage-3.5` at `api.voyageai.com`. Checking Anthropic's current embeddings docs showed the current family is `voyage-4`, and keys now come from MongoDB Atlas with the endpoint `https://ai.mongodb.com/v1`. Caught by reading the docs before writing the client. The endpoint and model are configurable in case the key is from the old platform.
+2. **Scan detection rejected real PDFs.** The AI's rule was "fewer than 20 characters per page on average means it's a scan". A genuine two-page PDF with short pages was rejected as a scan. Caught by the indexing test. Fixed: reject only PDFs with almost no text at all, and otherwise report which pages had no readable text, so a partly scanned PDF shows a warning instead of being silently incomplete.
+
+**What was checked:**
+- 12 new tests (34 total) pass: chunks stay within pages, table headers repeat, long lines split at word boundaries, chunks carry page, owner and model, partly scanned PDFs report empty pages, a new version removes all old text, identical versions and same-name uploads are rejected, another user can't add a version, a failed embedding writes nothing, delete removes chunks, model change triggers re-embedding.
+- `next build` and `eslint` pass.
+
+**Not yet checked:** real Voyage or OpenAI calls. They need the API key, which comes after the app is built.
+
+---
+
 ## Planned stages (not yet started)
 
-6. Indexing and versions: chunking, embeddings, replace-on-new-version, full delete.
 7. Questions and cited answers: scoped search, grounded answers, "not found" rule, source links.
 8. Hardening and ship: privacy tests, real-document checks, deploy, final docs.

@@ -23,6 +23,9 @@ const schema = z.object({
   ANTHROPIC_API_KEY: z.string().optional(),
   EMBEDDING_API_KEY: z.string().optional(),
   EMBEDDING_PROVIDER: z.enum(["voyage", "openai", "local"]).default("voyage"),
+  EMBEDDING_MODEL: z.string().optional(),
+  EMBEDDING_BASE_URL: z.string().url().optional(),
+  ANTHROPIC_MODEL: z.string().optional(),
   PGLITE_DIR: z.string().optional(),
 });
 
@@ -46,4 +49,7 @@ export const config = {
   anthropicApiKey: realValue(env.ANTHROPIC_API_KEY),
   embeddingApiKey: realValue(env.EMBEDDING_API_KEY),
   embeddingProvider: env.EMBEDDING_PROVIDER,
+  embeddingModel: realValue(env.EMBEDDING_MODEL),
+  embeddingBaseUrl: realValue(env.EMBEDDING_BASE_URL),
+  anthropicModel: realValue(env.ANTHROPIC_MODEL),
 };

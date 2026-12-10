@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDb, type Db } from "../src/db/index.js";
 import { createApp } from "../src/app.js";
+import { localHashEmbedder } from "../src/ai/embeddings.js";
 import { extractPages, layoutPage } from "../src/ingest/extract.js";
 import { makeBlankPdf, makePdf, signedInAgent } from "./helpers.js";
 
@@ -9,7 +10,7 @@ let app: ReturnType<typeof createApp>;
 
 beforeAll(async () => {
   db = await openDb({ pgliteDir: "memory" });
-  app = createApp({ db, rateLimit: false });
+  app = createApp({ db, embedder: localHashEmbedder(), rateLimit: false });
 });
 afterAll(async () => {
   await db.close();

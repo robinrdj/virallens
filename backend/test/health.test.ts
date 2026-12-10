@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { openDb, type Db } from "../src/db/index.js";
 import { createApp } from "../src/app.js";
+import { localHashEmbedder } from "../src/ai/embeddings.js";
 
 let db: Db;
 
@@ -14,7 +15,7 @@ afterAll(async () => {
 
 describe("health", () => {
   it("reports ok and which database is in use", async () => {
-    const res = await request(createApp({ db })).get("/api/health");
+    const res = await request(createApp({ db, embedder: localHashEmbedder() })).get("/api/health");
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ ok: true, db: "pglite" });
   });
@@ -25,7 +26,7 @@ describe("health", () => {
   });
 
   it("returns JSON 404 for unknown API routes", async () => {
-    const res = await request(createApp({ db })).get("/api/nope");
+    const res = await request(createApp({ db, embedder: localHashEmbedder() })).get("/api/nope");
     expect(res.status).toBe(404);
     expect(res.body.error).toBe("Not found");
   });
