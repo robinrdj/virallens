@@ -54,9 +54,22 @@ npm run build
 NODE_ENV=production npm start
 ```
 
-`npm start` runs both apps. Next.js listens on `PORT` (default 3000) and forwards `/api/*` to the API on `API_PORT` (default 4000), so only one port needs to be public. In production the backend refuses to start without `SESSION_SECRET` and a real AI key (Gemini, or Claude plus an embedding key), so it can't go live on the stand-ins by mistake.
+`npm start` runs both apps. Next.js listens on `PORT` (default 3000) and forwards `/api/*` to the API on `API_PORT` (default 4000), so only one port needs to be public. In production the backend refuses to start without `SESSION_SECRET`, `DATABASE_URL` and a real AI key (Gemini, or Claude plus an embedding key), so it can't go live on the stand-ins or on a temporary embedded database by mistake.
 
-To deploy on a single Node host (Render, Railway, Fly and similar): set the environment variables above plus `DATABASE_URL` (Neon), build command `npm install && npm run build`, start command `npm start`.
+To deploy on a single Node host (Render, Railway, Fly and similar): set the environment variables above plus `DATABASE_URL` (Neon), build command `npm ci --include=dev && npm run build`, start command `npm start`. `--include=dev` matters: with `NODE_ENV=production` set, npm skips the devDependencies the build needs.
+
+Leave `API_PORT` at its default (4000). Next.js fixes the address it forwards `/api/*` to when it **builds**, not when it starts, so changing `API_PORT` only at run time breaks every API call. If you must change it, set `BACKEND_URL` (for example `http://localhost:5000`) during the build as well.
+
+#### Deploy on Render
+
+`render.yaml` describes the service: a free web service in Singapore (the same region as the Neon database), with a health check on `/api/health` that goes through both apps to the database.
+
+1. Push the repo to GitHub.
+2. In Render: **New → Blueprint**, pick the repo. Render reads `render.yaml`.
+3. Render asks for the two secrets: `DATABASE_URL` (the Neon connection string) and `GEMINI_API_KEY`. `SESSION_SECRET` is generated for you.
+4. After the first deploy, open the `onrender.com` URL and sign up.
+
+The free plan sleeps after 15 minutes without visits, so the first visit afterwards takes about a minute while it starts.
 
 ### Tests
 

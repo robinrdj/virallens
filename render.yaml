@@ -1,0 +1,26 @@
+# Render Blueprint: one web service runs both apps (see README, "Deploy on Render").
+# Secrets are marked sync: false, so Render asks for them in its dashboard and
+# they never live in this file.
+services:
+  - type: web
+    name: virallens
+    runtime: node
+    plan: free
+    region: singapore # same region as the Neon database (ap-southeast-1)
+    # --include=dev: the build needs TypeScript, Tailwind and concurrently, and
+    # npm skips devDependencies when NODE_ENV=production.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    # Goes through Next.js to the API, so it checks both apps and the database.
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

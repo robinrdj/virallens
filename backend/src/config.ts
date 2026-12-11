@@ -48,6 +48,12 @@ const sessionSecret = realValue(env.SESSION_SECRET);
 if (isProd && !sessionSecret) {
   throw new Error("SESSION_SECRET must be set in production.");
 }
+// Without this, a missing or mistyped DATABASE_URL on a host would quietly fall
+// back to embedded PGlite on the host's temporary disk, losing every account and
+// document at the next restart. Setting PGLITE_DIR is an explicit opt-in.
+if (isProd && !realValue(env.DATABASE_URL) && !env.PGLITE_DIR) {
+  throw new Error("DATABASE_URL must be set in production (or set PGLITE_DIR to use embedded PGlite on purpose).");
+}
 
 export const config = {
   env: env.NODE_ENV,
